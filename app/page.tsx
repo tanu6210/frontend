@@ -1,65 +1,147 @@
-import Image from "next/image";
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Script from "next/script";
+
+declare global {
+  interface Window {
+    FaceMesh: any;
+  }
+}
 
 export default function Home() {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [landmarks, setLandmarks] = useState<any>(null);
+  const [status, setStatus] = useState("Initializing...");
+  const [studentName, setStudentName] = useState("");
+  const [rollNo, setRollNo] = useState("");
+
+  useEffect(() => {
+    const start = async () => {
+      // ⛔ wait until FaceMesh script is loaded
+      if (!videoRef.current || !window.FaceMesh) {
+        setTimeout(start, 500);
+        return;
+      }
+
+      console.log("✅ FaceMesh loaded");
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: true,
+      });
+      videoRef.current.srcObject = stream;
+
+      const faceMesh = new window.FaceMesh({
+        locateFile: (file: string) =>
+          `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`,
+      });
+
+      faceMesh.setOptions({
+        maxNumFaces: 1,
+        minDetectionConfidence: 0.7,
+        minTrackingConfidence: 0.7,
+      });
+
+      faceMesh.onResults((results: any) => {
+        if (results.multiFaceLandmarks?.length) {
+          console.log("🟢 Face detected");
+          setLandmarks(results.multiFaceLandmarks[0]);
+          setStatus("Face detected");
+        } else {
+          setStatus("No face detected");
+        }
+      });
+
+      const detect = async () => {
+        if (videoRef.current) {
+          await faceMesh.send({ image: videoRef.current });
+        }
+        requestAnimationFrame(detect);
+      };
+
+      detect();
+    };
+
+    start();
+  }, []);
+
+  const saveFace = async () => {
+  console.log("👉 Frontend landmarks:", landmarks);
+  console.log("👉 Is array:", Array.isArray(landmarks));
+  console.log("👉 First landmark:", landmarks && landmarks[0]);
+
+  if (!landmarks) {
+    alert("No face detected");
+    return;
+  }
+  if (!studentName || !rollNo) {
+  alert("Please enter student name and roll number");
+  return;
+}
+
+  const res = await fetch("http://localhost:5000/save-face", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+  name: studentName,
+  rollNo: rollNo,
+  landmarks: landmarks,
+}),
+
+  });
+
+  // 🔽 THIS PART IS ADDED (as you asked)
+  const data = await res.json();
+
+  if (data.alreadyExists) {
+    alert("⚠️ Face already registered");
+  } else {
+    alert("✅ New face registered");
+  }
+};
+
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <main style={{ padding: 20 }}>
+      {/* 🔥 MediaPipe Scripts */}
+      <Script
+        src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"
+        strategy="beforeInteractive"
+      />
+
+      <h2>Face Storage Functional Test</h2>
+      <div style={{ marginBottom: 10 }}>
+        <input
+            type="text"
+            placeholder="Student Name"
+            value={studentName}
+            onChange={(e) => setStudentName(e.target.value)}
+            style={{ marginRight: 10, padding: 5 }}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+
+        <input
+          type="text"
+          placeholder="Roll Number"
+          value={rollNo}
+          onChange={(e) => setRollNo(e.target.value)}
+          style={{ padding: 5 }}
+        />
+      </div>
+
+
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted
+        style={{ width: 640, height: 480, border: "1px solid black" }}
+      />
+
+      <p>Status: {status}</p>
+
+      <button onClick={saveFace}>Register Face</button>
+    </main>
   );
 }
